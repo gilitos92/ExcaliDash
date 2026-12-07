@@ -36,6 +36,17 @@ export type PresentationProps = {
   previousSlide: () => void;
 };
 
+const NOT_PRESENTING: PresentationProps = {
+  isPresenting: false,
+  slideIndex: 0,
+  slideCount: 0,
+  slideName: "",
+  startPresentation: () => undefined,
+  stopPresentation: () => undefined,
+  nextSlide: () => undefined,
+  previousSlide: () => undefined,
+};
+
 type EditorViewProps = {
   id?: string;
   accessLevel: "none" | "view" | "edit" | "owner";
@@ -73,7 +84,7 @@ type EditorViewProps = {
   onExportPdf: () => void;
   onExportPptx: () => void;
   onExportMenuOpenChange?: (isOpen: boolean) => void;
-  presentation: PresentationProps;
+  presentation?: PresentationProps;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -178,7 +189,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onExportPdf,
   onExportPptx,
   onExportMenuOpenChange,
-  presentation,
+  presentation = NOT_PRESENTING,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
