@@ -4,6 +4,7 @@ vi.mock("@excalidraw/excalidraw", () => ({ exportToCanvas: vi.fn() }));
 
 import {
   canvasScaleFor,
+  fileIdsOnPages,
   getFramesInReadingOrder,
   pdfPageSize,
   safeFileName,
@@ -93,5 +94,38 @@ describe("pdfPageSize", () => {
     const size = pdfPageSize(20_000, 10_000);
     expect(size.width).toBe(19_200);
     expect(size.height).toBe(9_600);
+  });
+});
+
+describe("fileIdsOnPages", () => {
+  const image = (id: string, x: number, y: number, extra: object = {}) => ({
+    id,
+    type: "image",
+    x,
+    y,
+    width: 100,
+    height: 100,
+    fileId: `file-${id}`,
+    ...extra,
+  });
+
+  it("keeps every image when the whole drawing is one page", () => {
+    expect([...fileIdsOnPages([image("a", 5000, 5000)], [])]).toEqual([
+      "file-a",
+    ]);
+  });
+
+  it("keeps images inside or overlapping a frame and skips the rest", () => {
+    const frames = [frame("f", 0, 0)];
+    const ids = fileIdsOnPages(
+      [
+        image("child", 5000, 5000, { frameId: "f" }),
+        image("overlap", 900, 500),
+        image("outside", 3000, 3000),
+        image("deleted", 10, 10, { isDeleted: true }),
+      ],
+      frames,
+    );
+    expect([...ids].sort()).toEqual(["file-child", "file-overlap"]);
   });
 });

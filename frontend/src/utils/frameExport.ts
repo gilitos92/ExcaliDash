@@ -70,6 +70,50 @@ export const getFramesInReadingOrder = <T extends SceneElement>(
   return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
 };
 
+/**
+ * IDs of the image files the export can show: every image when the whole
+ * drawing is one page, otherwise images inside a frame or overlapping one.
+ */
+export const fileIdsOnPages = (
+  elements: readonly (SceneElement & {
+    fileId?: string | null;
+    frameId?: string | null;
+    angle?: number;
+  })[],
+  frames: readonly SceneElement[],
+): Set<string> => {
+  const frameIds = new Set(frames.map((frame) => frame.id));
+  const overlapsAFrame = (element: SceneElement & { angle?: number }) => {
+    // A rotated image can reach a little beyond its unrotated box.
+    const slack = element.angle
+      ? Math.max(element.width, element.height) / 2
+      : 0;
+    const left = Math.min(element.x, element.x + element.width) - slack;
+    const right = Math.max(element.x, element.x + element.width) + slack;
+    const top = Math.min(element.y, element.y + element.height) - slack;
+    const bottom = Math.max(element.y, element.y + element.height) + slack;
+    return frames.some(
+      (frame) =>
+        left < frame.x + frame.width &&
+        right > frame.x &&
+        top < frame.y + frame.height &&
+        bottom > frame.y,
+    );
+  };
+  const ids = new Set<string>();
+  for (const element of elements) {
+    if (element.isDeleted || typeof element.fileId !== "string") continue;
+    if (
+      frames.length === 0 ||
+      (element.frameId && frameIds.has(element.frameId)) ||
+      overlapsAFrame(element)
+    ) {
+      ids.add(element.fileId);
+    }
+  }
+  return ids;
+};
+
 /** Raster scale that keeps a canvas within the area and side limits. */
 export const canvasScaleFor = (width: number, height: number) => {
   const w = Math.max(1, width);
@@ -110,13 +154,10 @@ async function* renderExportPages(
     throw new Error("The drawing is empty.");
   }
   const appState = api.getAppState();
-  // Only the images the remaining elements show; a deleted or unused image
-  // must not block the export.
-  const usedFileIds = new Set(
-    elements
-      .map((element: { fileId?: string | null }) => element.fileId)
-      .filter((fileId): fileId is string => typeof fileId === "string"),
-  );
+  const frames = getFramesInReadingOrder(elements as SceneElement[]);
+  // Only the images the exported pages can show; a deleted, unused or
+  // off-page image must not block the export.
+  const usedFileIds = fileIdsOnPages(elements as SceneElement[], frames);
   let files: Record<string, any> = Object.fromEntries(
     Object.entries(api.getFiles() || {}).filter(([fileId]) =>
       usedFileIds.has(fileId),
@@ -141,7 +182,6 @@ async function* renderExportPages(
     exportWithDarkMode: false,
     exportEmbedScene: false,
   };
-  const frames = getFramesInReadingOrder(elements as SceneElement[]);
   const targets: Array<SceneElement | null> =
     frames.length > 0 ? frames : [null];
 
