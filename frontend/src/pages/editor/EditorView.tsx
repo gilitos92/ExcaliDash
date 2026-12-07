@@ -9,6 +9,7 @@ import {
   CloudOff,
   History,
   Loader2,
+  Play,
   Share2,
 } from "lucide-react";
 import clsx from "clsx";
@@ -22,6 +23,18 @@ import type { UserIdentity } from "../../utils/identity";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
 import type { Peer } from "./useEditorCollaboration";
 import { ExportMenu } from "./ExportMenu";
+import { PresentationControls } from "./PresentationControls";
+
+export type PresentationProps = {
+  isPresenting: boolean;
+  slideIndex: number;
+  slideCount: number;
+  slideName: string;
+  startPresentation: () => void;
+  stopPresentation: () => void;
+  nextSlide: () => void;
+  previousSlide: () => void;
+};
 
 type EditorViewProps = {
   id?: string;
@@ -60,6 +73,7 @@ type EditorViewProps = {
   onExportPdf: () => void;
   onExportPptx: () => void;
   onExportMenuOpenChange?: (isOpen: boolean) => void;
+  presentation: PresentationProps;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -164,6 +178,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onExportPdf,
   onExportPptx,
   onExportMenuOpenChange,
+  presentation,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -195,7 +210,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
     <header
       className={clsx(
         "h-16 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center px-4 justify-between z-10 fixed top-0 left-0 right-0 transition-all duration-300",
-        isHeaderVisible || isShareOpen ? "translate-y-0" : "-translate-y-full",
+        (isHeaderVisible || isShareOpen) && !presentation.isPresenting
+          ? "translate-y-0"
+          : "-translate-y-full",
       )}
     >
       <div className="flex items-center gap-4">
@@ -284,6 +301,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
           )}
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
+        <button
+          onClick={presentation.startPresentation}
+          className="ui-toolbar-button"
+          title="Present frames as slides"
+          aria-label="Present"
+          disabled={!initialData}
+        >
+          <Play size={20} />
+        </button>
         <ExportMenu
           canExportFile={Boolean(id)}
           onExportExcalidraw={onExportClick}
@@ -325,7 +351,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
     ) : null}
     <div
       ref={editorContainerRef}
-      className="relative w-full flex-1"
+      className={clsx(
+        "relative w-full flex-1",
+        presentation.isPresenting && "excalidash-presenting",
+      )}
       onDropCapture={(event) => {
         if (isHistoryOpen) {
           event.preventDefault();
@@ -335,8 +364,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onCanvasDropCapture(event);
       }}
       style={{
-        height: isHeaderVisible ? "calc(100vh - 4rem)" : "100vh",
-        marginTop: isHeaderVisible ? "4rem" : "0",
+        height:
+          isHeaderVisible && !presentation.isPresenting
+            ? "calc(100vh - 4rem)"
+            : "100vh",
+        marginTop: isHeaderVisible && !presentation.isPresenting ? "4rem" : "0",
       }}
     >
       {loadError ? (
@@ -365,7 +397,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
           excalidrawAPI={onSetExcalidrawAPI}
           UIOptions={UIOptions}
           validateEmbeddable={validateEmbeddableUrl}
-          viewModeEnabled={!canEdit || isHistoryOpen}
+          viewModeEnabled={!canEdit || isHistoryOpen || presentation.isPresenting}
+          zenModeEnabled={presentation.isPresenting}
         >
           <MainMenu>
             <MainMenu.Item onSelect={onToggleTheme} shortcut="Shift+Alt+D">
@@ -396,6 +429,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
           snapshot={historyPreview}
           theme={theme}
           langCode={langCode}
+        />
+      ) : null}
+      {presentation.isPresenting ? (
+        <PresentationControls
+          slideIndex={presentation.slideIndex}
+          slideCount={presentation.slideCount}
+          slideName={presentation.slideName}
+          onNext={presentation.nextSlide}
+          onPrevious={presentation.previousSlide}
+          onExit={presentation.stopPresentation}
         />
       ) : null}
       <Toaster position="bottom-center" />
