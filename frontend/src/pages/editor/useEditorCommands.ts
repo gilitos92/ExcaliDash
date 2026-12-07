@@ -388,6 +388,47 @@ export const useEditorCommands = ({
     }
   }, [drawingId, drawingName, refs]);
 
+  const runFrameExport = useCallback(
+    async (format: "pdf" | "pptx") => {
+      const api = refs.excalidrawAPI.current;
+      if (!api) return;
+      const label = format === "pdf" ? "PDF" : "PowerPoint";
+      const toastId = toast.loading(`Exporting ${label}…`);
+      try {
+        const { exportDrawingToPdf, exportDrawingToPptx } = await import(
+          "../../utils/frameExport"
+        );
+        const pages =
+          format === "pdf"
+            ? await exportDrawingToPdf(api, drawingName)
+            : await exportDrawingToPptx(api, drawingName);
+        const unit = format === "pdf" ? "page" : "slide";
+        toast.success(
+          `${label} exported (${pages} ${unit}${pages === 1 ? "" : "s"})`,
+          { id: toastId },
+        );
+      } catch (error) {
+        console.error(`Failed to export ${label}`, error);
+        toast.error(
+          error instanceof Error && error.message === "The drawing is empty."
+            ? "The drawing is empty, so there is nothing to export."
+            : `Failed to export ${label}. Please try again.`,
+          { id: toastId },
+        );
+      }
+    },
+    [drawingName, refs],
+  );
+
+  const handleExportPdf = useCallback(
+    () => void runFrameExport("pdf"),
+    [runFrameExport],
+  );
+  const handleExportPptx = useCallback(
+    () => void runFrameExport("pptx"),
+    [runFrameExport],
+  );
+
   const handleToggleAutoHide = useCallback(() => {
     setAutoHideEnabled(!autoHideEnabled);
     setIsHeaderVisible(true);
@@ -403,6 +444,8 @@ export const useEditorCommands = ({
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdf,
+    handleExportPptx,
     handleRenameStart,
     handleRenameSubmit,
     handleToggleAutoHide,

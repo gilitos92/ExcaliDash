@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   CloudOff,
-  Download,
   History,
   Loader2,
   Share2,
@@ -22,6 +21,7 @@ import { UserAvatar as ProfileAvatar } from "../../components/UserAvatar";
 import type { UserIdentity } from "../../utils/identity";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
 import type { Peer } from "./useEditorCollaboration";
+import { ExportMenu } from "./ExportMenu";
 
 type EditorViewProps = {
   id?: string;
@@ -57,6 +57,8 @@ type EditorViewProps = {
   ) => void;
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
   onExportClick: () => void;
+  onExportPdf: () => void;
+  onExportPptx: () => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -158,6 +160,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCanvasChange,
   onCanvasDropCapture,
   onExportClick,
+  onExportPdf,
+  onExportPptx,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -278,13 +282,12 @@ export const EditorView: React.FC<EditorViewProps> = ({
           )}
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
-        <button
-          onClick={onExportClick}
-          className="ui-toolbar-button"
-          title="Export drawing"
-        >
-          <Download size={20} />
-        </button>
+        <ExportMenu
+          canExportFile={Boolean(id)}
+          onExportExcalidraw={onExportClick}
+          onExportPdf={onExportPdf}
+          onExportPptx={onExportPptx}
+        />
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">
           <CollaboratorAvatar user={me} label={`${me.name} (You)`} />

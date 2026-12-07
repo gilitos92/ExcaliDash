@@ -348,6 +348,8 @@ const ExcalidrawEditor: React.FC = () => {
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdf,
+    handleExportPptx,
     handleRenameStart,
     handleRenameSubmit,
     handleToggleAutoHide,
@@ -402,6 +404,8 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasChange={handleSceneChange}
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
+        onExportPdf={handleExportPdf}
+        onExportPptx={handleExportPptx}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}
