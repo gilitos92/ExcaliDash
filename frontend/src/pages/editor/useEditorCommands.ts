@@ -395,9 +395,8 @@ export const useEditorCommands = ({
       const label = format === "pdf" ? "PDF" : "PowerPoint";
       const toastId = toast.loading(`Exporting ${label}…`);
       try {
-        const { exportDrawingToPdf, exportDrawingToPptx } = await import(
-          "../../utils/frameExport"
-        );
+        const { exportDrawingToPdf, exportDrawingToPptx } =
+          await import("../../utils/frameExport");
         const pages =
           format === "pdf"
             ? await exportDrawingToPdf(api, drawingName, drawingId)

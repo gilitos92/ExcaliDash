@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, FileDown, FileText, Presentation } from "lucide-react";
 import clsx from "clsx";
 
@@ -18,6 +18,7 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   onOpenChange,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   // Tell the editor while the menu is open, so auto-hide keeps the header
   // (and the menu inside it) on screen.
@@ -31,8 +32,19 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setIsOpen(false);
     };
+    // A document-level listener, because the header's transform would confine
+    // a fixed backdrop to the header.
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [isOpen]);
 
   const choose = (action: () => void) => () => {
@@ -41,12 +53,13 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   };
 
   return (
-    <div className="relative">
+    <div className="relative" ref={containerRef}>
       <button
         onClick={() => setIsOpen((open) => !open)}
         className={clsx(
           "ui-toolbar-button",
-          isOpen && "bg-indigo-50 text-indigo-600 dark:bg-neutral-800 dark:text-indigo-300",
+          isOpen &&
+            "bg-indigo-50 text-indigo-600 dark:bg-neutral-800 dark:text-indigo-300",
         )}
         title="Export drawing"
         aria-label="Export drawing"
@@ -57,13 +70,16 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
       </button>
       {isOpen ? (
         <>
-          <div className="fixed inset-0 z-10" onClick={() => setIsOpen(false)} />
           <div
             role="menu"
             className="ui-menu absolute right-0 top-full z-50 mt-2 w-72 animate-in fade-in zoom-in-95 duration-100"
           >
             {canExportFile ? (
-              <button role="menuitem" onClick={choose(onExportExcalidraw)} className="ui-menu-item">
+              <button
+                role="menuitem"
+                onClick={choose(onExportExcalidraw)}
+                className="ui-menu-item"
+              >
                 <FileDown size={16} />
                 <span>
                   Excalidraw file
@@ -73,7 +89,11 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
                 </span>
               </button>
             ) : null}
-            <button role="menuitem" onClick={choose(onExportPdf)} className="ui-menu-item">
+            <button
+              role="menuitem"
+              onClick={choose(onExportPdf)}
+              className="ui-menu-item"
+            >
               <FileText size={16} />
               <span>
                 PDF
@@ -82,7 +102,11 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
                 </span>
               </span>
             </button>
-            <button role="menuitem" onClick={choose(onExportPptx)} className="ui-menu-item">
+            <button
+              role="menuitem"
+              onClick={choose(onExportPptx)}
+              className="ui-menu-item"
+            >
               <Presentation size={16} />
               <span>
                 PowerPoint

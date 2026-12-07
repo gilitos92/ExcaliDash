@@ -110,7 +110,18 @@ async function* renderExportPages(
     throw new Error("The drawing is empty.");
   }
   const appState = api.getAppState();
-  let files: Record<string, any> = api.getFiles() || {};
+  // Only the images the remaining elements show; a deleted or unused image
+  // must not block the export.
+  const usedFileIds = new Set(
+    elements
+      .map((element: { fileId?: string | null }) => element.fileId)
+      .filter((fileId): fileId is string => typeof fileId === "string"),
+  );
+  let files: Record<string, any> = Object.fromEntries(
+    Object.entries(api.getFiles() || {}).filter(([fileId]) =>
+      usedFileIds.has(fileId),
+    ),
+  );
   if (drawingId) {
     // Stored images must be inlined through the same-origin file endpoint, or
     // a cross-origin image (for example on S3) would taint the canvas.
@@ -118,7 +129,9 @@ async function* renderExportPages(
       files = await rehydrateFilesForExport(files, drawingId);
     } catch (error) {
       throw new ExportImagesError(
-        error instanceof Error ? error.message : "Could not load the drawing's images.",
+        error instanceof Error
+          ? error.message
+          : "Could not load the drawing's images.",
       );
     }
   }
@@ -129,7 +142,8 @@ async function* renderExportPages(
     exportEmbedScene: false,
   };
   const frames = getFramesInReadingOrder(elements as SceneElement[]);
-  const targets: Array<SceneElement | null> = frames.length > 0 ? frames : [null];
+  const targets: Array<SceneElement | null> =
+    frames.length > 0 ? frames : [null];
 
   for (const [index, frame] of targets.entries()) {
     let logicalWidth = 0;
@@ -206,7 +220,16 @@ export const exportDrawingToPdf = async (
     } else {
       doc.addPage([size.width, size.height], orientation);
     }
-    doc.addImage(page.canvas, "PNG", 0, 0, size.width, size.height, undefined, "FAST");
+    doc.addImage(
+      page.canvas,
+      "PNG",
+      0,
+      0,
+      size.width,
+      size.height,
+      undefined,
+      "FAST",
+    );
     releaseCanvas(page.canvas);
     count += 1;
   }
