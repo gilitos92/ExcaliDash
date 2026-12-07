@@ -7,8 +7,10 @@ import {
   getStoredComments,
   includesComments,
   mergeComments,
+  nextRevision,
   withComments,
 } from "../src/utils/comments";
+import { reconcileElements } from "../src/utils/sync";
 
 const comment = (id: string, createdAt: number, extra: object = {}) => ({
   id,
@@ -143,5 +145,59 @@ describe("malformed comments", () => {
     };
     expect(getStoredComments(element).map((c) => c.id)).toEqual(["gone", "ok"]);
     expect(getComments(element).map((c) => c.id)).toEqual(["ok"]);
+  });
+});
+
+describe("reconcileElements with comments", () => {
+  const shape = (
+    version: number,
+    versionNonce: number,
+    comments: object[],
+  ) => ({
+    id: "box",
+    type: "rectangle",
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    version,
+    versionNonce,
+    customData: { [COMMENTS_KEY]: comments },
+  });
+
+  it("keeps both people's comments whichever element version wins", () => {
+    const alice = shape(5, 100, [comment("alice", 1, { updatedAt: 1 })]);
+    const bob = shape(5, 200, [comment("bob", 2, { updatedAt: 2 })]);
+    for (const [local, remote] of [
+      [alice, bob],
+      [bob, alice],
+    ]) {
+      const [merged] = reconcileElements([local], [remote]);
+      expect(getComments(merged).map((c) => c.id)).toEqual(["alice", "bob"]);
+    }
+  });
+
+  it("keeps a comment when a newer move of the shape arrives", () => {
+    const local = shape(5, 1, [comment("mine", 1, { updatedAt: 1 })]);
+    const moved = { ...shape(6, 2, []), x: 50 };
+    const [merged] = reconcileElements([local], [moved]);
+    expect(merged.x).toBe(50);
+    expect(getComments(merged).map((c) => c.id)).toEqual(["mine"]);
+  });
+});
+
+describe("nextRevision", () => {
+  it("moves forward but stays within the date range, so it reads back unchanged", () => {
+    expect(nextRevision(5)).toBeGreaterThan(5);
+    const max = 8.64e15;
+    expect(nextRevision(max)).toBe(max);
+    const element = {
+      id: "a",
+      type: "rectangle",
+      customData: {
+        [COMMENTS_KEY]: [comment("x", 1, { updatedAt: nextRevision(max) })],
+      },
+    };
+    expect(getStoredComments(element)[0].updatedAt).toBe(max);
   });
 });

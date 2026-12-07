@@ -14,6 +14,7 @@ import {
   mergeComments,
   MAX_COMMENT_LENGTH,
   newCommentId,
+  nextRevision,
   withComments,
   type CommentThread,
   type DrawingComment,
@@ -34,6 +35,8 @@ type Snapshot = {
   selectedLabel: string;
   markers: CommentMarker[];
 };
+
+const MAX_REPAIRS = 5;
 
 const EMPTY: Snapshot = {
   threads: [],
@@ -99,9 +102,11 @@ export const useComments = ({
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
 
   // Changes this editor made that the scene doesn't show yet, by element.
-  // A collaborator's simultaneous change to the same shape can replace the
-  // whole element; these are merged back in until they appear.
-  const pendingRef = useRef(new Map<string, DrawingComment[]>());
+  // reconcileElements merges comments from collaborators; as a safety net the
+  // editor also merges its own records back in a few times if they vanish.
+  const pendingRef = useRef(
+    new Map<string, { records: DrawingComment[]; repairs: number }>(),
+  );
 
   const writeComments = (
     api: any,
@@ -137,7 +142,8 @@ export const useComments = ({
       const pending = pendingRef.current;
       if (pending.size > 0) {
         const elements = api.getSceneElements();
-        for (const [elementId, records] of pending) {
+        for (const [elementId, entry] of pending) {
+          const { records } = entry;
           const element = elements.find(
             (candidate: any) => candidate.id === elementId,
           );
@@ -145,7 +151,12 @@ export const useComments = ({
             pending.delete(elementId);
           } else if (includesComments(getStoredComments(element), records)) {
             pending.delete(elementId);
+          } else if (entry.repairs >= MAX_REPAIRS) {
+            // Never rewrite forever: give up and keep whatever the scene has.
+            console.warn("Comment changes could not be applied", elementId);
+            pending.delete(elementId);
           } else {
+            entry.repairs += 1;
             writeComments(api, elementId, records, CaptureUpdateAction.NEVER);
           }
         }
@@ -172,10 +183,10 @@ export const useComments = ({
     const api = excalidrawAPIRef.current;
     if (!api || !canEdit || records.length === 0) return false;
     const pending = pendingRef.current;
-    pending.set(
-      elementId,
-      mergeComments(pending.get(elementId) ?? [], records),
-    );
+    pending.set(elementId, {
+      records: mergeComments(pending.get(elementId)?.records ?? [], records),
+      repairs: 0,
+    });
     return writeComments(
       api,
       elementId,
@@ -222,7 +233,7 @@ export const useComments = ({
       {
         ...comment,
         resolved,
-        updatedAt: Math.max(Date.now(), comment.updatedAt + 1),
+        updatedAt: nextRevision(comment.updatedAt),
       },
     ]);
   };
@@ -236,7 +247,7 @@ export const useComments = ({
         ...comment,
         text: "",
         deleted: true,
-        updatedAt: Math.max(Date.now(), comment.updatedAt + 1),
+        updatedAt: nextRevision(comment.updatedAt),
       },
     ]);
   };

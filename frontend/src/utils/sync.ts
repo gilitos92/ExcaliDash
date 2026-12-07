@@ -1,3 +1,5 @@
+import { getStoredComments, mergeComments, withComments } from "./comments";
+
 const toFiniteNumber = (value: unknown): number => {
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -99,12 +101,18 @@ export const reconcileElements = (
     return typeof value === "number" ? value : Number(value) || 0;
   };
 
+  // Elements present on both sides whose comments need merging afterwards.
+  const commentPairs: Array<[any, any]> = [];
+
   remoteElements.forEach((remoteEl) => {
     const localEl = localMap.get(remoteEl.id);
 
     if (!localEl) {
       localMap.set(remoteEl.id, remoteEl);
       return;
+    }
+    if (hasComments(localEl) || hasComments(remoteEl)) {
+      commentPairs.push([localEl, remoteEl]);
     }
 
     if (
@@ -149,8 +157,28 @@ export const reconcileElements = (
     }
   });
 
+  // Whole elements win or lose above, but comments merge one by one, so two
+  // people commenting on one shape at the same time both keep their comment.
+  for (const [localEl, remoteEl] of commentPairs) {
+    const winner = localMap.get(localEl.id);
+    if (!winner) continue;
+    const merged = mergeComments(
+      getStoredComments(localEl),
+      getStoredComments(remoteEl),
+    );
+    if (JSON.stringify(merged) !== JSON.stringify(getStoredComments(winner))) {
+      localMap.set(localEl.id, {
+        ...winner,
+        customData: withComments(winner, merged),
+      });
+    }
+  }
+
   return Array.from(localMap.values());
 };
+
+const hasComments = (element: any) =>
+  Array.isArray(element?.customData?.excalidashComments);
 
 export const applyElementOrder = (
   elements: readonly any[],

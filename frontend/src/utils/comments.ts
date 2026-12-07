@@ -41,6 +41,14 @@ type CommentableElement = {
   customData?: Record<string, unknown> | null;
 };
 
+/**
+ * The revision time for a change to a comment: now, and always later than its
+ * current revision, but never beyond the supported date range (so the record
+ * reads back unchanged and its change is recognised as applied).
+ */
+export const nextRevision = (current: number) =>
+  Math.min(MAX_TIME, Math.max(Date.now(), current + 1));
+
 const isTime = (value: unknown): value is number =>
   typeof value === "number" &&
   Number.isFinite(value) &&
