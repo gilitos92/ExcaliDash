@@ -24,12 +24,14 @@ import { UIOptions, validateEmbeddableUrl } from "./shared";
 import type { Peer } from "./useEditorCollaboration";
 import { ExportMenu } from "./ExportMenu";
 import { PresentationControls } from "./PresentationControls";
+import type { SlideMask } from "./usePresentationMode";
 
 export type PresentationProps = {
   isPresenting: boolean;
   slideIndex: number;
   slideCount: number;
   slideName: string;
+  slideMask?: SlideMask | null;
   startPresentation: () => void;
   stopPresentation: () => void;
   nextSlide: () => void;
@@ -367,7 +369,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
         presentation.isPresenting && "excalidash-presenting",
       )}
       onDropCapture={(event) => {
-        if (isHistoryOpen) {
+        // Presenting is view only: dropped files must not reach the drawing.
+        if (isHistoryOpen || presentation.isPresenting) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -408,7 +411,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
           excalidrawAPI={onSetExcalidrawAPI}
           UIOptions={UIOptions}
           validateEmbeddable={validateEmbeddableUrl}
-          viewModeEnabled={!canEdit || isHistoryOpen || presentation.isPresenting}
+          viewModeEnabled={
+            !canEdit || isHistoryOpen || presentation.isPresenting
+          }
           zenModeEnabled={presentation.isPresenting}
         >
           <MainMenu>
@@ -440,6 +445,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
           snapshot={historyPreview}
           theme={theme}
           langCode={langCode}
+        />
+      ) : null}
+      {presentation.isPresenting && presentation.slideMask ? (
+        // Covers everything around the current slide with the canvas color.
+        <div
+          aria-hidden
+          className="pointer-events-none fixed z-40"
+          style={{
+            left: presentation.slideMask.left,
+            top: presentation.slideMask.top,
+            width: presentation.slideMask.width,
+            height: presentation.slideMask.height,
+            boxShadow: `0 0 0 200vmax ${presentation.slideMask.color}`,
+            filter: presentation.slideMask.filter,
+          }}
         />
       ) : null}
       {presentation.isPresenting ? (

@@ -120,8 +120,7 @@ const ExcalidrawEditor: React.FC = () => {
   }, []);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const excalidrawAPI = useRef<any>(null);
-  const presentationRefs = React.useMemo(() => ({ excalidrawAPI }), []);
-  const presentation = usePresentationMode({ refs: presentationRefs });
+  const presentation = usePresentationMode({ excalidrawAPIRef: excalidrawAPI });
   const { resolveSafeSnapshot, normalizeImageElementStatus } =
     useEditorSnapshotGuards({
       lastPersistedElementsRef,

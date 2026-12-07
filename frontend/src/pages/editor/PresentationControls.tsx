@@ -33,7 +33,10 @@ export const PresentationControls: React.FC<PresentationControlsProps> = ({
       >
         <ChevronLeft size={18} />
       </button>
-      <span className="min-w-[5rem] px-2 text-center tabular-nums" aria-live="polite">
+      <span
+        className="min-w-[5rem] px-2 text-center tabular-nums"
+        aria-live="polite"
+      >
         {slideIndex + 1} / {slideCount}
         {slideName ? (
           <span className="ml-2 max-w-[16rem] truncate align-bottom text-slate-400 dark:text-neutral-500 inline-block">
