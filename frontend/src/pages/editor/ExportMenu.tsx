@@ -7,6 +7,7 @@ type ExportMenuProps = {
   onExportPdf: () => void;
   onExportPptx: () => void;
   canExportFile: boolean;
+  onOpenChange?: (isOpen: boolean) => void;
 };
 
 export const ExportMenu: React.FC<ExportMenuProps> = ({
@@ -14,8 +15,16 @@ export const ExportMenu: React.FC<ExportMenuProps> = ({
   onExportPdf,
   onExportPptx,
   canExportFile,
+  onOpenChange,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+
+  // Tell the editor while the menu is open, so auto-hide keeps the header
+  // (and the menu inside it) on screen.
+  useEffect(() => {
+    onOpenChange?.(isOpen);
+  }, [isOpen, onOpenChange]);
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
   useEffect(() => {
     if (!isOpen) return;

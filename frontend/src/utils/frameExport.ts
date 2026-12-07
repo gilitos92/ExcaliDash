@@ -1,4 +1,5 @@
 import { exportToCanvas } from "@excalidraw/excalidraw";
+import { rehydrateFilesForExport } from "./rehydrateFiles";
 
 // Exports a drawing as PDF pages or PowerPoint slides: one per frame, in reading
 // order (top to bottom, then left to right), or the whole drawing on one page
@@ -30,9 +31,17 @@ export type ExportPage = {
   height: number;
 };
 
-// Browsers refuse canvases above roughly 16 megapixels on some devices.
+export class ExportImagesError extends Error {
+  name = "ExportImagesError";
+}
+
+// Browsers refuse canvases above roughly 16 megapixels, or wider or taller
+// than 16,384 pixels, on some devices.
 const MAX_CANVAS_PIXELS = 16_000_000;
+const MAX_CANVAS_SIDE = 16_384;
 const PREFERRED_SCALE = 2;
+// jsPDF clamps page sides above 14,400 pt, which is 19,200 px with px_scaling.
+const MAX_PDF_SIDE_PX = 19_200;
 
 const isFrame = (element: SceneElement) =>
   !element.isDeleted &&
@@ -61,22 +70,58 @@ export const getFramesInReadingOrder = <T extends SceneElement>(
   return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
 };
 
-const scaleFor = (width: number, height: number) =>
-  Math.max(
-    0.1,
-    Math.min(PREFERRED_SCALE, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, width * height))),
+/** Raster scale that keeps a canvas within the area and side limits. */
+export const canvasScaleFor = (width: number, height: number) => {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  return Math.min(
+    PREFERRED_SCALE,
+    Math.sqrt(MAX_CANVAS_PIXELS / (w * h)),
+    MAX_CANVAS_SIDE / w,
+    MAX_CANVAS_SIDE / h,
   );
+};
 
-/** Renders every page (each frame, or the whole drawing) to a canvas. */
-export const renderExportPages = async (
+/** PDF page size for a page, shrunk to jsPDF's limit with the same shape. */
+export const pdfPageSize = (width: number, height: number) => {
+  const fit = Math.min(1, MAX_PDF_SIDE_PX / Math.max(width, height, 1));
+  return { width: width * fit, height: height * fit };
+};
+
+/** Frees a canvas's pixel memory once its image has been encoded. */
+const releaseCanvas = (canvas: HTMLCanvasElement) => {
+  canvas.width = 0;
+  canvas.height = 0;
+};
+
+/**
+ * Renders the pages (each frame, or the whole drawing) one at a time, so only
+ * one page's pixels are in memory while the document is built.
+ */
+async function* renderExportPages(
   api: ExportApi,
   drawingName: string,
-): Promise<ExportPage[]> => {
+  drawingId: string | undefined,
+): AsyncGenerator<ExportPage> {
   const elements = api
     .getSceneElements()
     .filter((element: SceneElement) => !element.isDeleted);
+  if (elements.length === 0) {
+    throw new Error("The drawing is empty.");
+  }
   const appState = api.getAppState();
-  const files = api.getFiles() || {};
+  let files: Record<string, any> = api.getFiles() || {};
+  if (drawingId) {
+    // Stored images must be inlined through the same-origin file endpoint, or
+    // a cross-origin image (for example on S3) would taint the canvas.
+    try {
+      files = await rehydrateFilesForExport(files, drawingId);
+    } catch (error) {
+      throw new ExportImagesError(
+        error instanceof Error ? error.message : "Could not load the drawing's images.",
+      );
+    }
+  }
   const exportAppState = {
     ...appState,
     exportBackground: true,
@@ -85,11 +130,7 @@ export const renderExportPages = async (
   };
   const frames = getFramesInReadingOrder(elements as SceneElement[]);
   const targets: Array<SceneElement | null> = frames.length > 0 ? frames : [null];
-  if (elements.length === 0) {
-    throw new Error("The drawing is empty.");
-  }
 
-  const pages: ExportPage[] = [];
   for (const [index, frame] of targets.entries()) {
     let logicalWidth = 0;
     let logicalHeight = 0;
@@ -102,23 +143,22 @@ export const renderExportPages = async (
       getDimensions: (width: number, height: number) => {
         logicalWidth = width;
         logicalHeight = height;
-        const scale = scaleFor(width, height);
+        const scale = canvasScaleFor(width, height);
         return {
-          width: Math.round(width * scale),
-          height: Math.round(height * scale),
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
           scale,
         };
       },
     });
-    pages.push({
+    yield {
       name: frame?.name?.trim() || (frame ? `Frame ${index + 1}` : drawingName),
       canvas,
       width: logicalWidth || canvas.width,
       height: logicalHeight || canvas.height,
-    });
+    };
   }
-  return pages;
-};
+}
 
 /** A file name without characters that file systems reject. */
 export const safeFileName = (name: string) =>
@@ -147,37 +187,33 @@ const backgroundHex = (color: unknown) => {
 export const exportDrawingToPdf = async (
   api: ExportApi,
   drawingName: string,
+  drawingId?: string,
 ) => {
-  const pages = await renderExportPages(api, drawingName);
   const { jsPDF } = await import("jspdf");
-  const orientation = (page: ExportPage) =>
-    page.width >= page.height ? "landscape" : "portrait";
-  const first = pages[0];
-  const doc = new jsPDF({
-    unit: "px",
-    format: [first.width, first.height],
-    orientation: orientation(first),
-    hotfixes: ["px_scaling"],
-    compress: true,
-  });
-  pages.forEach((page, index) => {
-    if (index > 0) {
-      doc.addPage([page.width, page.height], orientation(page));
+  let doc: InstanceType<typeof jsPDF> | null = null;
+  let count = 0;
+  for await (const page of renderExportPages(api, drawingName, drawingId)) {
+    const size = pdfPageSize(page.width, page.height);
+    const orientation = size.width >= size.height ? "landscape" : "portrait";
+    if (!doc) {
+      doc = new jsPDF({
+        unit: "px",
+        format: [size.width, size.height],
+        orientation,
+        hotfixes: ["px_scaling"],
+        compress: true,
+      });
+    } else {
+      doc.addPage([size.width, size.height], orientation);
     }
-    doc.addImage(
-      page.canvas,
-      "PNG",
-      0,
-      0,
-      page.width,
-      page.height,
-      undefined,
-      "FAST",
-    );
-  });
+    doc.addImage(page.canvas, "PNG", 0, 0, size.width, size.height, undefined, "FAST");
+    releaseCanvas(page.canvas);
+    count += 1;
+  }
+  if (!doc) throw new Error("The drawing is empty.");
   doc.setProperties({ title: drawingName });
   doc.save(`${safeFileName(drawingName)}.pdf`);
-  return pages.length;
+  return count;
 };
 
 // PowerPoint's 16:9 slide size in inches.
@@ -187,14 +223,15 @@ const SLIDE_HEIGHT = 7.5;
 export const exportDrawingToPptx = async (
   api: ExportApi,
   drawingName: string,
+  drawingId?: string,
 ) => {
-  const pages = await renderExportPages(api, drawingName);
   const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
   pptx.title = drawingName;
   const background = backgroundHex(api.getAppState()?.viewBackgroundColor);
-  for (const page of pages) {
+  let count = 0;
+  for await (const page of renderExportPages(api, drawingName, drawingId)) {
     const slide = pptx.addSlide();
     slide.background = { color: background };
     const fit = Math.min(SLIDE_WIDTH / page.width, SLIDE_HEIGHT / page.height);
@@ -207,8 +244,10 @@ export const exportDrawingToPptx = async (
       w,
       h,
     });
+    releaseCanvas(page.canvas);
     slide.addNotes(page.name);
+    count += 1;
   }
   await pptx.writeFile({ fileName: `${safeFileName(drawingName)}.pptx` });
-  return pages.length;
+  return count;
 };

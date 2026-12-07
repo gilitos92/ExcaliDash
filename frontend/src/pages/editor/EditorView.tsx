@@ -59,6 +59,7 @@ type EditorViewProps = {
   onExportClick: () => void;
   onExportPdf: () => void;
   onExportPptx: () => void;
+  onExportMenuOpenChange?: (isOpen: boolean) => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -162,6 +163,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onExportClick,
   onExportPdf,
   onExportPptx,
+  onExportMenuOpenChange,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -287,6 +289,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
           onExportExcalidraw={onExportClick}
           onExportPdf={onExportPdf}
           onExportPptx={onExportPptx}
+          onOpenChange={onExportMenuOpenChange}
         />
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">

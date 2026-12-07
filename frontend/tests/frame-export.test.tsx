@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@excalidraw/excalidraw", () => ({ exportToCanvas: vi.fn() }));
 
 import {
+  canvasScaleFor,
   getFramesInReadingOrder,
+  pdfPageSize,
   safeFileName,
 } from "../src/utils/frameExport";
 
@@ -63,5 +65,33 @@ describe("safeFileName", () => {
   it("falls back to a default name", () => {
     expect(safeFileName("")).toBe("Drawing");
     expect(safeFileName("///")).toBe("-");
+  });
+});
+
+describe("canvasScaleFor", () => {
+  it("renders small pages at twice their size", () => {
+    expect(canvasScaleFor(960, 540)).toBe(2);
+  });
+
+  it("keeps huge pages within 16 megapixels, with no minimum scale", () => {
+    const scale = canvasScaleFor(100_000, 100_000);
+    expect(100_000 * scale * 100_000 * scale).toBeLessThanOrEqual(16_000_000);
+  });
+
+  it("keeps long, thin pages within 16,384 pixels per side", () => {
+    const scale = canvasScaleFor(20_000, 100);
+    expect(20_000 * scale).toBeLessThanOrEqual(16_384);
+  });
+});
+
+describe("pdfPageSize", () => {
+  it("keeps ordinary pages unchanged", () => {
+    expect(pdfPageSize(960, 540)).toEqual({ width: 960, height: 540 });
+  });
+
+  it("shrinks oversized pages to jsPDF's limit and keeps their shape", () => {
+    const size = pdfPageSize(20_000, 10_000);
+    expect(size.width).toBe(19_200);
+    expect(size.height).toBe(9_600);
   });
 });

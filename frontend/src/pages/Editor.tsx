@@ -63,6 +63,7 @@ const ExcalidrawEditor: React.FC = () => {
     editorAutoHide,
   );
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [langCode, setLangCode] = usePreference(
     "language",
     getInitialLangCode(),
@@ -78,6 +79,7 @@ const ExcalidrawEditor: React.FC = () => {
     autoHideEnabled,
     isRenaming,
     isShareOpen,
+    isMenuOpen: isExportMenuOpen,
   });
   const me: UserIdentity = useEditorIdentity(user);
   const [isReady, setIsReady] = useState(false);
@@ -406,6 +408,7 @@ const ExcalidrawEditor: React.FC = () => {
         onExportClick={handleExportClick}
         onExportPdf={handleExportPdf}
         onExportPptx={handleExportPptx}
+        onExportMenuOpenChange={setIsExportMenuOpen}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}

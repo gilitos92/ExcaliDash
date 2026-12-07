@@ -400,8 +400,8 @@ export const useEditorCommands = ({
         );
         const pages =
           format === "pdf"
-            ? await exportDrawingToPdf(api, drawingName)
-            : await exportDrawingToPptx(api, drawingName);
+            ? await exportDrawingToPdf(api, drawingName, drawingId)
+            : await exportDrawingToPptx(api, drawingName, drawingId);
         const unit = format === "pdf" ? "page" : "slide";
         toast.success(
           `${label} exported (${pages} ${unit}${pages === 1 ? "" : "s"})`,
@@ -409,15 +409,21 @@ export const useEditorCommands = ({
         );
       } catch (error) {
         console.error(`Failed to export ${label}`, error);
+        const isEmpty =
+          error instanceof Error && error.message === "The drawing is empty.";
+        const imagesFailed =
+          error instanceof Error && error.name === "ExportImagesError";
         toast.error(
-          error instanceof Error && error.message === "The drawing is empty."
+          isEmpty
             ? "The drawing is empty, so there is nothing to export."
-            : `Failed to export ${label}. Please try again.`,
+            : imagesFailed
+              ? `Some images in the drawing couldn't be loaded, so the ${label} wasn't created. Please try again.`
+              : `Failed to export ${label}. Please try again.`,
           { id: toastId },
         );
       }
     },
-    [drawingName, refs],
+    [drawingId, drawingName, refs],
   );
 
   const handleExportPdf = useCallback(
