@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import {
+  COMMENTS_KEY,
+  collectThreads,
+  countOpenComments,
+  getComments,
+  withComments,
+} from "../src/utils/comments";
+
+const comment = (id: string, createdAt: number, extra: object = {}) => ({
+  id,
+  authorId: "u1",
+  authorName: "Gil",
+  text: `Comment ${id}`,
+  createdAt,
+  ...extra,
+});
+
+describe("getComments", () => {
+  it("returns valid comments oldest first and drops malformed ones", () => {
+    const element = {
+      id: "a",
+      type: "rectangle",
+      customData: {
+        [COMMENTS_KEY]: [
+          comment("2", 20),
+          { text: "no id" },
+          comment("1", 10),
+          null,
+        ],
+      },
+    };
+    expect(getComments(element).map((c) => c.id)).toEqual(["1", "2"]);
+  });
+
+  it("returns nothing for elements without comments", () => {
+    expect(getComments({ id: "a", type: "ellipse" })).toEqual([]);
+    expect(
+      getComments({
+        id: "a",
+        type: "ellipse",
+        customData: { [COMMENTS_KEY]: "x" },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("collectThreads", () => {
+  it("labels threads by shape, text or frame name and skips deleted elements", () => {
+    const elements = [
+      {
+        id: "box",
+        type: "rectangle",
+        boundElements: [{ id: "label", type: "text" }],
+        customData: { [COMMENTS_KEY]: [comment("1", 1)] },
+      },
+      { id: "label", type: "text", text: "Login flow", containerId: "box" },
+      {
+        id: "frame",
+        type: "frame",
+        name: "Intro",
+        customData: { [COMMENTS_KEY]: [comment("2", 2, { resolved: true })] },
+      },
+      {
+        id: "gone",
+        type: "ellipse",
+        isDeleted: true,
+        customData: { [COMMENTS_KEY]: [comment("3", 3)] },
+      },
+    ];
+    const threads = collectThreads(elements);
+    expect(threads.map((t) => [t.elementId, t.label])).toEqual([
+      ["box", "Rectangle “Login flow”"],
+      ["frame", "Frame “Intro”"],
+    ]);
+    expect(countOpenComments(threads)).toBe(1);
+  });
+});
+
+describe("withComments", () => {
+  it("keeps other custom data and removes the key when no comments remain", () => {
+    const element = {
+      id: "a",
+      type: "rectangle",
+      customData: { other: 1, [COMMENTS_KEY]: [comment("1", 1)] },
+    };
+    expect(withComments(element, [])).toEqual({ other: 1 });
+    expect(withComments(element, [comment("2", 2)])).toEqual({
+      other: 1,
+      [COMMENTS_KEY]: [comment("2", 2)],
+    });
+  });
+});
