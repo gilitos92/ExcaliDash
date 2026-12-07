@@ -61,6 +61,27 @@ const findFrame = (api: any, id: string | null) =>
         .find((element: any) => element.id === id && !element.isDeleted)
     : undefined;
 
+/**
+ * The canvas colour as an opaque colour: a transparent or translucent
+ * background is composited over white, as the canvas shows it.
+ */
+const opaqueColor = (color: unknown) => {
+  if (typeof document === "undefined" || typeof color !== "string") {
+    return "#ffffff";
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d");
+  if (!context) return "#ffffff";
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 1, 1);
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return `rgb(${r}, ${g}, ${b})`;
+};
+
 const maskFor = (frame: any, appState: any): SlideMask => {
   const topLeft = sceneCoordsToViewportCoords(
     { sceneX: frame.x, sceneY: frame.y },
@@ -75,9 +96,7 @@ const maskFor = (frame: any, appState: any): SlideMask => {
     top: topLeft.y,
     width: bottomRight.x - topLeft.x,
     height: bottomRight.y - topLeft.y,
-    color: /^(#|rgb)/i.test(appState.viewBackgroundColor ?? "")
-      ? appState.viewBackgroundColor
-      : "#ffffff",
+    color: opaqueColor(appState.viewBackgroundColor),
     filter: appState.theme === "dark" ? DARK_MODE_FILTER : "none",
   };
 };
@@ -105,6 +124,9 @@ export const usePresentationMode = ({
   const runRef = useRef(0);
   const mountedRef = useRef(true);
   const stateRef = useRef<PresentationState | null>(null);
+  // The last frame shown, kept even if it is deleted later: scrolling to it
+  // without animation is how a running slide animation is cancelled.
+  const lastShownFrameRef = useRef<any>(null);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -116,6 +138,7 @@ export const usePresentationMode = ({
       const api = excalidrawAPIRef.current;
       const frame = findFrame(api, slideId);
       if (!api || !frame) return;
+      lastShownFrameRef.current = frame;
       api.scrollToContent(frame, {
         fitToViewport: true,
         viewportZoomFactor: 1,
@@ -134,9 +157,10 @@ export const usePresentationMode = ({
     if (api && saved) {
       // A slide animation still in flight would overwrite the restored view,
       // so finish it first with an immediate scroll.
-      const current = stateRef.current;
-      const frame = findFrame(api, current?.slides[current.index]?.id ?? null);
-      if (frame) api.scrollToContent(frame, { animate: false });
+      if (lastShownFrameRef.current) {
+        api.scrollToContent(lastShownFrameRef.current, { animate: false });
+      }
+      lastShownFrameRef.current = null;
       api.updateScene({
         appState: {
           frameRendering: saved.frameRendering,
