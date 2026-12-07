@@ -1,9 +1,17 @@
 // Comments are notes attached to a drawing element. They live in the
 // element's customData, so they are saved, synced to collaborators, kept in
 // version history and exported like any other change to the drawing.
+//
+// Excalidraw reconciles whole elements, so two people commenting on one shape
+// at the same time would each overwrite the other's array. Every comment
+// therefore carries its own `updatedAt`, deletions stay as tombstones, and
+// `mergeComments` combines two arrays comment by comment; the editor re-applies
+// its own unacknowledged changes until they appear in the scene.
 
 export const COMMENTS_KEY = "excalidashComments";
 export const MAX_COMMENT_LENGTH = 2000;
+// The range JavaScript dates support.
+const MAX_TIME = 8.64e15;
 
 export type DrawingComment = {
   id: string;
@@ -11,7 +19,9 @@ export type DrawingComment = {
   authorName: string;
   text: string;
   createdAt: number;
-  resolved?: boolean;
+  updatedAt: number;
+  resolved: boolean;
+  deleted: boolean;
 };
 
 export type CommentThread = {
@@ -31,30 +41,78 @@ type CommentableElement = {
   customData?: Record<string, unknown> | null;
 };
 
-const isComment = (value: unknown): value is DrawingComment => {
-  if (!value || typeof value !== "object") return false;
-  const comment = value as Record<string, unknown>;
-  return (
-    typeof comment.id === "string" &&
-    typeof comment.text === "string" &&
-    typeof comment.authorName === "string" &&
-    typeof comment.createdAt === "number"
-  );
+const isTime = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isFinite(value) &&
+  Math.abs(value) <= MAX_TIME;
+
+/** A stored comment record, or null when it is malformed. */
+const parseComment = (value: unknown): DrawingComment | null => {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || !raw.id || !isTime(raw.createdAt)) {
+    return null;
+  }
+  const deleted = raw.deleted === true;
+  if (!deleted && typeof raw.text !== "string") return null;
+  return {
+    id: raw.id,
+    authorId: typeof raw.authorId === "string" ? raw.authorId : "",
+    authorName: typeof raw.authorName === "string" ? raw.authorName : "",
+    text: deleted ? "" : String(raw.text).slice(0, MAX_COMMENT_LENGTH),
+    createdAt: raw.createdAt,
+    updatedAt: isTime(raw.updatedAt) ? raw.updatedAt : raw.createdAt,
+    resolved: raw.resolved === true,
+    deleted,
+  };
 };
 
-/** The valid comments stored on an element, oldest first. */
-export const getComments = (element: CommentableElement): DrawingComment[] => {
+/** Every valid stored record on an element, tombstones included, oldest first. */
+export const getStoredComments = (
+  element: CommentableElement,
+): DrawingComment[] => {
   const stored = element.customData?.[COMMENTS_KEY];
   if (!Array.isArray(stored)) return [];
   return stored
-    .filter(isComment)
-    .map((comment) => ({
-      ...comment,
-      authorId: typeof comment.authorId === "string" ? comment.authorId : "",
-      text: comment.text.slice(0, MAX_COMMENT_LENGTH),
-      resolved: comment.resolved === true,
-    }))
+    .map(parseComment)
+    .filter((comment): comment is DrawingComment => comment !== null)
     .sort((a, b) => a.createdAt - b.createdAt);
+};
+
+/** The comments people see: stored records that aren't deleted. */
+export const getComments = (element: CommentableElement): DrawingComment[] =>
+  getStoredComments(element).filter((comment) => !comment.deleted);
+
+/** Which of two versions of one comment wins: the later change, deletion first. */
+const newer = (a: DrawingComment, b: DrawingComment) => {
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? a : b;
+  if (a.deleted !== b.deleted) return a.deleted ? a : b;
+  return JSON.stringify(a) >= JSON.stringify(b) ? a : b;
+};
+
+/** Combines two arrays of stored comments comment by comment. */
+export const mergeComments = (
+  a: readonly DrawingComment[],
+  b: readonly DrawingComment[],
+): DrawingComment[] => {
+  const byId = new Map<string, DrawingComment>();
+  for (const comment of [...a, ...b]) {
+    const existing = byId.get(comment.id);
+    byId.set(comment.id, existing ? newer(existing, comment) : comment);
+  }
+  return [...byId.values()].sort((x, y) => x.createdAt - y.createdAt);
+};
+
+/** True when `stored` already contains every record of `pending` unchanged or newer. */
+export const includesComments = (
+  stored: readonly DrawingComment[],
+  pending: readonly DrawingComment[],
+) => {
+  const byId = new Map(stored.map((comment) => [comment.id, comment]));
+  return pending.every((comment) => {
+    const current = byId.get(comment.id);
+    return current !== undefined && newer(current, comment) === current;
+  });
 };
 
 /** A short, human label for the element a thread belongs to. */
@@ -84,7 +142,7 @@ export const describeElement = (
   return kind;
 };
 
-/** Every element with comments, in the order the elements were drawn. */
+/** Every element with visible comments, in the order the elements were drawn. */
 export const collectThreads = (
   elements: readonly CommentableElement[],
 ): CommentThread[] => {
@@ -110,7 +168,7 @@ export const countOpenComments = (threads: readonly CommentThread[]) =>
     0,
   );
 
-/** The element's customData with its comments replaced. */
+/** The element's customData with its stored comment records replaced. */
 export const withComments = (
   element: CommentableElement,
   comments: DrawingComment[],

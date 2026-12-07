@@ -4,6 +4,9 @@ import {
   collectThreads,
   countOpenComments,
   getComments,
+  getStoredComments,
+  includesComments,
+  mergeComments,
   withComments,
 } from "../src/utils/comments";
 
@@ -89,5 +92,56 @@ describe("withComments", () => {
       other: 1,
       [COMMENTS_KEY]: [comment("2", 2)],
     });
+  });
+});
+
+describe("mergeComments", () => {
+  const stored = (id: string, updatedAt: number, extra: object = {}) =>
+    getStoredComments({
+      id: "a",
+      type: "rectangle",
+      customData: {
+        [COMMENTS_KEY]: [comment(id, 1, { updatedAt, ...extra })],
+      },
+    });
+
+  it("keeps two people's simultaneous comments", () => {
+    const merged = mergeComments(stored("alice", 5), stored("bob", 5));
+    expect(merged.map((c) => c.id).sort()).toEqual(["alice", "bob"]);
+  });
+
+  it("keeps the later change to one comment, and deletions over older copies", () => {
+    expect(
+      mergeComments(stored("x", 5), stored("x", 9, { resolved: true }))[0]
+        .resolved,
+    ).toBe(true);
+    const tombstone = stored("x", 9, { deleted: true, text: "" });
+    expect(mergeComments(stored("x", 5), tombstone)[0].deleted).toBe(true);
+    expect(mergeComments(tombstone, stored("x", 5))[0].deleted).toBe(true);
+  });
+
+  it("tells whether pending changes already appear in the scene", () => {
+    expect(includesComments(stored("x", 9), stored("x", 5))).toBe(true);
+    expect(includesComments(stored("x", 5), stored("x", 9))).toBe(false);
+    expect(includesComments([], stored("x", 5))).toBe(false);
+  });
+});
+
+describe("malformed comments", () => {
+  it("drops records with impossible timestamps and hides deleted ones", () => {
+    const element = {
+      id: "a",
+      type: "rectangle",
+      customData: {
+        [COMMENTS_KEY]: [
+          comment("bad", 1e20),
+          comment("nan", Number.NaN),
+          comment("gone", 2, { deleted: true }),
+          comment("ok", 3),
+        ],
+      },
+    };
+    expect(getStoredComments(element).map((c) => c.id)).toEqual(["gone", "ok"]);
+    expect(getComments(element).map((c) => c.id)).toEqual(["ok"]);
   });
 });

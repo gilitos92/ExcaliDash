@@ -336,8 +336,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
               isCommentsOpen &&
                 "bg-indigo-50 text-indigo-600 dark:bg-neutral-800 dark:text-indigo-300",
             )}
-            title="Comments"
+            title={
+              isHistoryOpen
+                ? "Comments are unavailable while previewing history"
+                : "Comments"
+            }
             aria-label="Comments"
+            disabled={isHistoryOpen}
             aria-pressed={isCommentsOpen}
           >
             <MessageSquare size={20} />
@@ -515,6 +520,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       {comments &&
       isCommentsOpen &&
       !presentation.isPresenting &&
+      !isHistoryOpen &&
       onToggleComments ? (
         <CommentsPanel
           comments={comments}

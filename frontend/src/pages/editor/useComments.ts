@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
   CaptureUpdateAction,
@@ -9,7 +9,9 @@ import {
 import {
   collectThreads,
   describeElement,
-  getComments,
+  getStoredComments,
+  includesComments,
+  mergeComments,
   MAX_COMMENT_LENGTH,
   newCommentId,
   withComments,
@@ -96,6 +98,35 @@ export const useComments = ({
 }) => {
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
 
+  // Changes this editor made that the scene doesn't show yet, by element.
+  // A collaborator's simultaneous change to the same shape can replace the
+  // whole element; these are merged back in until they appear.
+  const pendingRef = useRef(new Map<string, DrawingComment[]>());
+
+  const writeComments = (
+    api: any,
+    elementId: string,
+    records: DrawingComment[],
+    captureUpdate: unknown,
+  ) => {
+    let changed = false;
+    const elements = api
+      .getSceneElementsIncludingDeleted()
+      .map((element: any) => {
+        if (element.id !== elementId || element.isDeleted) return element;
+        const merged = mergeComments(getStoredComments(element), records);
+        if (includesComments(getStoredComments(element), records)) {
+          return element;
+        }
+        changed = true;
+        return newElementWith(element, {
+          customData: withComments(element, merged),
+        });
+      });
+    if (changed) api.updateScene({ elements, captureUpdate });
+    return changed;
+  };
+
   useEffect(() => {
     const api = excalidrawAPIRef.current;
     if (!isReady || !api?.onChange) return;
@@ -103,6 +134,22 @@ export const useComments = ({
     let lastKey = "";
     const refresh = () => {
       frame = 0;
+      const pending = pendingRef.current;
+      if (pending.size > 0) {
+        const elements = api.getSceneElements();
+        for (const [elementId, records] of pending) {
+          const element = elements.find(
+            (candidate: any) => candidate.id === elementId,
+          );
+          if (!element) {
+            pending.delete(elementId);
+          } else if (includesComments(getStoredComments(element), records)) {
+            pending.delete(elementId);
+          } else {
+            writeComments(api, elementId, records, CaptureUpdateAction.NEVER);
+          }
+        }
+      }
       const next = buildSnapshot(api.getSceneElements(), api.getAppState());
       const key = JSON.stringify(next);
       if (key !== lastKey) {
@@ -120,43 +167,46 @@ export const useComments = ({
     };
   }, [excalidrawAPIRef, isReady]);
 
-  const updateComments = (
-    elementId: string,
-    update: (comments: DrawingComment[]) => DrawingComment[],
-  ) => {
+  /** Applies changed comment records to an element as a normal, undoable edit. */
+  const applyChange = (elementId: string, records: DrawingComment[]) => {
     const api = excalidrawAPIRef.current;
-    if (!api || !canEdit) return false;
-    let changed = false;
-    const elements = api
-      .getSceneElementsIncludingDeleted()
-      .map((element: any) => {
-        if (element.id !== elementId || element.isDeleted) return element;
-        changed = true;
-        return newElementWith(element, {
-          customData: withComments(element, update(getComments(element))),
-        });
-      });
-    if (!changed) return false;
-    // An ordinary scene change: saved, synced, and undoable like any edit.
-    api.updateScene({
-      elements,
-      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-    });
-    return true;
+    if (!api || !canEdit || records.length === 0) return false;
+    const pending = pendingRef.current;
+    pending.set(
+      elementId,
+      mergeComments(pending.get(elementId) ?? [], records),
+    );
+    return writeComments(
+      api,
+      elementId,
+      records,
+      CaptureUpdateAction.IMMEDIATELY,
+    );
+  };
+
+  const findStored = (elementId: string, commentId: string) => {
+    const element = excalidrawAPIRef.current
+      ?.getSceneElements()
+      .find((candidate: any) => candidate.id === elementId);
+    return element
+      ? getStoredComments(element).find((comment) => comment.id === commentId)
+      : undefined;
   };
 
   const addComment = (elementId: string, text: string) => {
     const trimmed = text.trim().slice(0, MAX_COMMENT_LENGTH);
     if (!trimmed) return false;
-    return updateComments(elementId, (comments) => [
-      ...comments,
+    const now = Date.now();
+    return applyChange(elementId, [
       {
         id: newCommentId(),
         authorId: me.id,
         authorName: me.name,
         text: trimmed,
-        createdAt: Date.now(),
+        createdAt: now,
+        updatedAt: now,
         resolved: false,
+        deleted: false,
       },
     ]);
   };
@@ -165,17 +215,31 @@ export const useComments = ({
     elementId: string,
     commentId: string,
     resolved: boolean,
-  ) =>
-    updateComments(elementId, (comments) =>
-      comments.map((comment) =>
-        comment.id === commentId ? { ...comment, resolved } : comment,
-      ),
-    );
+  ) => {
+    const comment = findStored(elementId, commentId);
+    if (!comment) return false;
+    return applyChange(elementId, [
+      {
+        ...comment,
+        resolved,
+        updatedAt: Math.max(Date.now(), comment.updatedAt + 1),
+      },
+    ]);
+  };
 
-  const deleteComment = (elementId: string, commentId: string) =>
-    updateComments(elementId, (comments) =>
-      comments.filter((comment) => comment.id !== commentId),
-    );
+  const deleteComment = (elementId: string, commentId: string) => {
+    const comment = findStored(elementId, commentId);
+    if (!comment) return false;
+    // A tombstone, so a collaborator's older copy can't bring it back.
+    return applyChange(elementId, [
+      {
+        ...comment,
+        text: "",
+        deleted: true,
+        updatedAt: Math.max(Date.now(), comment.updatedAt + 1),
+      },
+    ]);
+  };
 
   const focusElement = (elementId: string) => {
     const api = excalidrawAPIRef.current;
