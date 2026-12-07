@@ -5,6 +5,7 @@ vi.mock("@excalidraw/excalidraw", () => ({ exportToCanvas: vi.fn() }));
 import {
   canvasScaleFor,
   fileIdsOnPages,
+  rotatedBounds,
   getFramesInReadingOrder,
   pdfPageSize,
   safeFileName,
@@ -127,5 +128,42 @@ describe("fileIdsOnPages", () => {
       frames,
     );
     expect([...ids].sort()).toEqual(["file-child", "file-overlap"]);
+  });
+});
+
+describe("rotatedBounds", () => {
+  it("returns the box for unrotated and rotated elements", () => {
+    expect(rotatedBounds({ x: 0, y: 0, width: 100, height: 50 })).toEqual([
+      0, 0, 100, 50,
+    ]);
+    const [left, top, right, bottom] = rotatedBounds({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      angle: Math.PI / 2,
+    });
+    expect([left, top, right, bottom].map((v) => Math.round(v))).toEqual([
+      25, -25, 75, 75,
+    ]);
+  });
+
+  it("doesn't count a rotated image near, but outside, a frame", () => {
+    const ids = fileIdsOnPages(
+      [
+        {
+          id: "near",
+          type: "image",
+          x: 1000,
+          y: 100,
+          width: 100,
+          height: 100,
+          angle: Math.PI / 4,
+          fileId: "file-near",
+        },
+      ],
+      [frame("f", 0, 0)],
+    );
+    expect([...ids]).toEqual([]);
   });
 });

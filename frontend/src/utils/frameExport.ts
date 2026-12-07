@@ -70,6 +70,32 @@ export const getFramesInReadingOrder = <T extends SceneElement>(
   return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
 };
 
+/** The axis-aligned box around an element rotated about its centre. */
+export const rotatedBounds = (element: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle?: number;
+}): [number, number, number, number] => {
+  const cx = element.x + element.width / 2;
+  const cy = element.y + element.height / 2;
+  const cos = Math.cos(element.angle ?? 0);
+  const sin = Math.sin(element.angle ?? 0);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [px, py] of [
+    [element.x, element.y],
+    [element.x + element.width, element.y],
+    [element.x, element.y + element.height],
+    [element.x + element.width, element.y + element.height],
+  ]) {
+    xs.push(cx + (px - cx) * cos - (py - cy) * sin);
+    ys.push(cy + (px - cx) * sin + (py - cy) * cos);
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
 /**
  * IDs of the image files the export can show: every image when the whole
  * drawing is one page, otherwise images inside a frame or overlapping one.
@@ -84,14 +110,7 @@ export const fileIdsOnPages = (
 ): Set<string> => {
   const frameIds = new Set(frames.map((frame) => frame.id));
   const overlapsAFrame = (element: SceneElement & { angle?: number }) => {
-    // A rotated image can reach a little beyond its unrotated box.
-    const slack = element.angle
-      ? Math.max(element.width, element.height) / 2
-      : 0;
-    const left = Math.min(element.x, element.x + element.width) - slack;
-    const right = Math.max(element.x, element.x + element.width) + slack;
-    const top = Math.min(element.y, element.y + element.height) - slack;
-    const bottom = Math.max(element.y, element.y + element.height) + slack;
+    const [left, top, right, bottom] = rotatedBounds(element);
     return frames.some(
       (frame) =>
         left < frame.x + frame.width &&
