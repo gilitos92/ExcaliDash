@@ -319,9 +319,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
         <button
           onClick={presentation.startPresentation}
           className="ui-toolbar-button"
-          title="Present frames as slides"
+          title={
+            isHistoryOpen
+              ? "Close version history to present"
+              : "Present frames as slides"
+          }
           aria-label="Present"
-          disabled={!initialData}
+          disabled={!initialData || isHistoryOpen}
         >
           <Play size={20} />
         </button>
