@@ -112,9 +112,18 @@ export const useComments = ({
   // The comment records last seen on each shape, to notice undo and redo:
   // they put back older records, which would lose every merge.
   const lastSeenRef = useRef(new Map<string, Map<string, DrawingComment>>());
-  // The revision this editor last wrote for each comment it changed: an undo
-  // may only revert a comment whose latest change is still this one.
-  const ownRevisionsRef = useRef(new Map<string, number>());
+  // The revision this editor last wrote for each comment it changed, per
+  // shape (a duplicated shape copies its comment IDs): an undo may only revert
+  // a comment whose latest change is still this one.
+  const ownRevisionsRef = useRef(new Map<string, Map<string, number>>());
+  const ownRevisionsFor = (elementId: string) => {
+    let revisions = ownRevisionsRef.current.get(elementId);
+    if (!revisions) {
+      revisions = new Map();
+      ownRevisionsRef.current.set(elementId, revisions);
+    }
+    return revisions;
+  };
   const canEditRef = useRef(canEdit);
   useEffect(() => {
     canEditRef.current = canEdit;
@@ -159,12 +168,12 @@ export const useComments = ({
         const current = new Map(stored.map((comment) => [comment.id, comment]));
         const fixes =
           previous && canEditRef.current
-            ? rollbackFixes(previous, current, ownRevisionsRef.current)
+            ? rollbackFixes(previous, current, ownRevisionsFor(element.id))
             : [];
         for (const fix of fixes) {
           // A re-issued own change is still this editor's latest change.
           if (fix !== previous?.get(fix.id)) {
-            ownRevisionsRef.current.set(fix.id, fix.updatedAt);
+            ownRevisionsFor(element.id).set(fix.id, fix.updatedAt);
           }
         }
         if (fixes.length > 0) {
@@ -222,7 +231,7 @@ export const useComments = ({
     const api = excalidrawAPIRef.current;
     if (!api || !canEdit || records.length === 0) return false;
     for (const record of records) {
-      ownRevisionsRef.current.set(record.id, record.updatedAt);
+      ownRevisionsFor(elementId).set(record.id, record.updatedAt);
     }
     const pending = pendingRef.current;
     pending.set(elementId, {
