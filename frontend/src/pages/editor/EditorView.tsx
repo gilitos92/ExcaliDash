@@ -9,6 +9,7 @@ import {
   CloudOff,
   History,
   Loader2,
+  MessageSquare,
   Play,
   Share2,
 } from "lucide-react";
@@ -25,6 +26,9 @@ import type { Peer } from "./useEditorCollaboration";
 import { ExportMenu } from "./ExportMenu";
 import { PresentationControls } from "./PresentationControls";
 import type { SlideMask } from "./usePresentationMode";
+import { CommentMarkers, CommentsPanel } from "./CommentsPanel";
+import type { CommentsState } from "./useComments";
+import { countOpenComments } from "../../utils/comments";
 
 export type PresentationProps = {
   isPresenting: boolean;
@@ -87,6 +91,10 @@ type EditorViewProps = {
   onExportPptx: () => void;
   onExportMenuOpenChange?: (isOpen: boolean) => void;
   presentation?: PresentationProps;
+  comments?: CommentsState;
+  isCommentsOpen?: boolean;
+  onToggleComments?: () => void;
+  onOpenCommentThread?: (elementId: string) => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -192,6 +200,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onExportPptx,
   onExportMenuOpenChange,
   presentation = NOT_PRESENTING,
+  comments,
+  isCommentsOpen = false,
+  onToggleComments,
+  onOpenCommentThread,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -316,6 +328,31 @@ export const EditorView: React.FC<EditorViewProps> = ({
           )}
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
+        {comments && onToggleComments ? (
+          <button
+            onClick={onToggleComments}
+            className={clsx(
+              "ui-toolbar-button relative",
+              isCommentsOpen &&
+                "bg-indigo-50 text-indigo-600 dark:bg-neutral-800 dark:text-indigo-300",
+            )}
+            title={
+              isHistoryOpen
+                ? "Comments are unavailable while previewing history"
+                : "Comments"
+            }
+            aria-label="Comments"
+            disabled={isHistoryOpen}
+            aria-pressed={isCommentsOpen}
+          >
+            <MessageSquare size={20} />
+            {countOpenComments(comments.threads) > 0 ? (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-amber-950">
+                {countOpenComments(comments.threads)}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         <button
           onClick={presentation.startPresentation}
           className="ui-toolbar-button"
@@ -468,6 +505,27 @@ export const EditorView: React.FC<EditorViewProps> = ({
             boxShadow: `0 0 0 200vmax ${presentation.slideMask.color}`,
             filter: presentation.slideMask.filter,
           }}
+        />
+      ) : null}
+      {comments &&
+      !presentation.isPresenting &&
+      !isHistoryOpen &&
+      onOpenCommentThread ? (
+        <CommentMarkers
+          comments={comments}
+          minY={isHeaderVisible ? 64 : 0}
+          onOpen={onOpenCommentThread}
+        />
+      ) : null}
+      {comments &&
+      isCommentsOpen &&
+      !presentation.isPresenting &&
+      !isHistoryOpen &&
+      onToggleComments ? (
+        <CommentsPanel
+          comments={comments}
+          onClose={onToggleComments}
+          top={isHeaderVisible ? "4rem" : "0"}
         />
       ) : null}
       {presentation.isPresenting ? (

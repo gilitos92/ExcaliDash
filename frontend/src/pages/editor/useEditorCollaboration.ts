@@ -20,7 +20,11 @@ import {
   isSceneBounds,
 } from "./shared";
 import * as api from "../../api";
-import { reconcileElements } from "../../utils/sync";
+import {
+  reconcileElements,
+  reconcileElementWinners,
+  withMergedComments,
+} from "../../utils/sync";
 
 type SceneBounds = [number, number, number, number];
 
@@ -554,19 +558,26 @@ export const useEditorCollaboration = ({
         const id = el?.id;
         if (typeof id !== "string" || id.length === 0) continue;
         const live = liveById?.get(id);
-        if (
-          live &&
-          reconcileElements([live], [el], editor?.getAppState?.(), true)[0] !==
-            el
-        ) {
-          continue;
+        let incoming = el;
+        if (live) {
+          const winner = reconcileElementWinners(
+            [live],
+            [el],
+            editor?.getAppState?.(),
+            true,
+          )[0];
+          // Comments merge even when the live copy wins, so an older snapshot
+          // still contributes comments the live shape is missing.
+          const merged = withMergedComments(winner, live, el);
+          if (winner !== el && merged === winner) continue;
+          incoming = merged;
         }
         const previous = pendingRemoteElementsRef.current.get(id);
         // A live packet may still be queued for this frame. Give it the same
         // protection from an older HTTP snapshot as an already-painted edit.
         const [next] = previous
-          ? reconcileElements([previous], [el], undefined, fromSnapshot)
-          : [el];
+          ? reconcileElements([previous], [incoming], undefined, fromSnapshot)
+          : [incoming];
         pendingRemoteElementsRef.current.set(id, next);
       }
     };

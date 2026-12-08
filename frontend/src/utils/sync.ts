@@ -1,3 +1,5 @@
+import { getStoredComments, mergeComments, withComments } from "./comments";
+
 const toFiniteNumber = (value: unknown): number => {
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -80,7 +82,57 @@ export const matchesElementContent = (
   );
 };
 
+/**
+ * The element copy with comments from both versions of a shape, or `winner`
+ * itself when it already has all of them.
+ */
+export const withMergedComments = (
+  winner: any,
+  localEl: any,
+  remoteEl: any,
+) => {
+  if (!hasComments(localEl) && !hasComments(remoteEl)) return winner;
+  const merged = mergeComments(
+    getStoredComments(localEl),
+    getStoredComments(remoteEl),
+  );
+  if (JSON.stringify(merged) === JSON.stringify(getStoredComments(winner))) {
+    return winner;
+  }
+  return { ...winner, customData: withComments(winner, merged) };
+};
+
 export const reconcileElements = (
+  localElements: readonly any[],
+  remoteElements: readonly any[],
+  localAppState?: any,
+  preferLocalOnEqual = false,
+): any[] => {
+  const winners = reconcileElementWinners(
+    localElements,
+    remoteElements,
+    localAppState,
+    preferLocalOnEqual,
+  );
+  // Whole elements win or lose, but comments merge one by one, so two people
+  // commenting on one shape at the same time both keep their comment.
+  const localById = new Map(localElements.map((el) => [el.id, el]));
+  const remoteById = new Map(remoteElements.map((el) => [el.id, el]));
+  return winners.map((winner) => {
+    const localEl = localById.get(winner.id);
+    const remoteEl = remoteById.get(winner.id);
+    return localEl && remoteEl
+      ? withMergedComments(winner, localEl, remoteEl)
+      : winner;
+  });
+};
+
+/**
+ * Chooses, per element, which copy wins (by version, then nonce, then time),
+ * without merging comments. Callers that need to know whether the incoming
+ * copy won use this; everything else uses reconcileElements.
+ */
+export const reconcileElementWinners = (
   localElements: readonly any[],
   remoteElements: readonly any[],
   localAppState?: any,
@@ -151,6 +203,9 @@ export const reconcileElements = (
 
   return Array.from(localMap.values());
 };
+
+const hasComments = (element: any) =>
+  Array.isArray(element?.customData?.excalidashComments);
 
 export const applyElementOrder = (
   elements: readonly any[],
