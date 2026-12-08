@@ -420,7 +420,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
           viewModeEnabled={
             !canEdit || isHistoryOpen || presentation.isPresenting
           }
-          zenModeEnabled={presentation.isPresenting}
+          // Only while presenting: a fixed false would block Excalidraw's own
+          // Zen mode toggle (Alt+Z) in the editor.
+          zenModeEnabled={presentation.isPresenting ? true : undefined}
         >
           <MainMenu>
             <MainMenu.Item onSelect={onToggleTheme} shortcut="Shift+Alt+D">
