@@ -10,7 +10,11 @@ import {
   nextRevision,
   withComments,
 } from "../src/utils/comments";
-import { reconcileElements } from "../src/utils/sync";
+import {
+  reconcileElementWinners,
+  reconcileElements,
+  withMergedComments,
+} from "../src/utils/sync";
 
 const comment = (id: string, createdAt: number, extra: object = {}) => ({
   id,
@@ -199,5 +203,36 @@ describe("nextRevision", () => {
       },
     };
     expect(getStoredComments(element)[0].updatedAt).toBe(max);
+  });
+});
+
+describe("winner selection stays separate from comment merging", () => {
+  const box = (version: number, x: number, comments: object[]) => ({
+    id: "box",
+    type: "rectangle",
+    x,
+    y: 0,
+    width: 10,
+    height: 10,
+    version,
+    versionNonce: version,
+    customData: { [COMMENTS_KEY]: comments },
+  });
+
+  it("reports the incoming copy as the winner when it is newer", () => {
+    const live = box(2, 0, [comment("alice", 1, { updatedAt: 1 })]);
+    const incoming = box(3, 80, [comment("bob", 2, { updatedAt: 2 })]);
+    const [winner] = reconcileElementWinners([live], [incoming]);
+    expect(winner).toBe(incoming);
+    const merged = withMergedComments(winner, live, incoming);
+    expect(merged.x).toBe(80);
+    expect(getComments(merged).map((c) => c.id)).toEqual(["alice", "bob"]);
+  });
+
+  it("returns the winner itself when nothing needs merging", () => {
+    const live = box(2, 0, [comment("alice", 1, { updatedAt: 1 })]);
+    const incoming = box(3, 80, [comment("alice", 1, { updatedAt: 1 })]);
+    const [winner] = reconcileElementWinners([live], [incoming]);
+    expect(withMergedComments(winner, live, incoming)).toBe(winner);
   });
 });

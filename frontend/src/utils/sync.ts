@@ -82,7 +82,57 @@ export const matchesElementContent = (
   );
 };
 
+/**
+ * The element copy with comments from both versions of a shape, or `winner`
+ * itself when it already has all of them.
+ */
+export const withMergedComments = (
+  winner: any,
+  localEl: any,
+  remoteEl: any,
+) => {
+  if (!hasComments(localEl) && !hasComments(remoteEl)) return winner;
+  const merged = mergeComments(
+    getStoredComments(localEl),
+    getStoredComments(remoteEl),
+  );
+  if (JSON.stringify(merged) === JSON.stringify(getStoredComments(winner))) {
+    return winner;
+  }
+  return { ...winner, customData: withComments(winner, merged) };
+};
+
 export const reconcileElements = (
+  localElements: readonly any[],
+  remoteElements: readonly any[],
+  localAppState?: any,
+  preferLocalOnEqual = false,
+): any[] => {
+  const winners = reconcileElementWinners(
+    localElements,
+    remoteElements,
+    localAppState,
+    preferLocalOnEqual,
+  );
+  // Whole elements win or lose, but comments merge one by one, so two people
+  // commenting on one shape at the same time both keep their comment.
+  const localById = new Map(localElements.map((el) => [el.id, el]));
+  const remoteById = new Map(remoteElements.map((el) => [el.id, el]));
+  return winners.map((winner) => {
+    const localEl = localById.get(winner.id);
+    const remoteEl = remoteById.get(winner.id);
+    return localEl && remoteEl
+      ? withMergedComments(winner, localEl, remoteEl)
+      : winner;
+  });
+};
+
+/**
+ * Chooses, per element, which copy wins (by version, then nonce, then time),
+ * without merging comments. Callers that need to know whether the incoming
+ * copy won use this; everything else uses reconcileElements.
+ */
+export const reconcileElementWinners = (
   localElements: readonly any[],
   remoteElements: readonly any[],
   localAppState?: any,
@@ -101,18 +151,12 @@ export const reconcileElements = (
     return typeof value === "number" ? value : Number(value) || 0;
   };
 
-  // Elements present on both sides whose comments need merging afterwards.
-  const commentPairs: Array<[any, any]> = [];
-
   remoteElements.forEach((remoteEl) => {
     const localEl = localMap.get(remoteEl.id);
 
     if (!localEl) {
       localMap.set(remoteEl.id, remoteEl);
       return;
-    }
-    if (hasComments(localEl) || hasComments(remoteEl)) {
-      commentPairs.push([localEl, remoteEl]);
     }
 
     if (
@@ -156,23 +200,6 @@ export const reconcileElements = (
       localMap.set(remoteEl.id, remoteEl);
     }
   });
-
-  // Whole elements win or lose above, but comments merge one by one, so two
-  // people commenting on one shape at the same time both keep their comment.
-  for (const [localEl, remoteEl] of commentPairs) {
-    const winner = localMap.get(localEl.id);
-    if (!winner) continue;
-    const merged = mergeComments(
-      getStoredComments(localEl),
-      getStoredComments(remoteEl),
-    );
-    if (JSON.stringify(merged) !== JSON.stringify(getStoredComments(winner))) {
-      localMap.set(localEl.id, {
-        ...winner,
-        customData: withComments(winner, merged),
-      });
-    }
-  }
 
   return Array.from(localMap.values());
 };

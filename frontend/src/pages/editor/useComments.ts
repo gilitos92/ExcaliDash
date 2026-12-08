@@ -108,6 +108,14 @@ export const useComments = ({
     new Map<string, { records: DrawingComment[]; repairs: number }>(),
   );
 
+  // The comment records last seen on each shape, to notice undo and redo:
+  // they put back older records, which would lose every merge.
+  const lastSeenRef = useRef(new Map<string, Map<string, DrawingComment>>());
+  const canEditRef = useRef(canEdit);
+  useEffect(() => {
+    canEditRef.current = canEdit;
+  }, [canEdit]);
+
   const writeComments = (
     api: any,
     elementId: string,
@@ -137,8 +145,43 @@ export const useComments = ({
     if (!isReady || !api?.onChange) return;
     let frame = 0;
     let lastKey = "";
+    const reissueRollbacks = () => {
+      const seen = lastSeenRef.current;
+      const nextSeen = new Map<string, Map<string, DrawingComment>>();
+      for (const element of api.getSceneElements()) {
+        const stored = getStoredComments(element);
+        const previous = seen.get(element.id);
+        if (stored.length === 0 && !previous) continue;
+        const current = new Map(stored.map((comment) => [comment.id, comment]));
+        const fixes: DrawingComment[] = [];
+        if (previous && canEditRef.current) {
+          for (const [id, before] of previous) {
+            const now = current.get(id);
+            if (!now) {
+              // Undoing an addition: the comment is deleted for everyone.
+              fixes.push({
+                ...before,
+                text: "",
+                deleted: true,
+                updatedAt: nextRevision(before.updatedAt),
+              });
+            } else if (now.updatedAt < before.updatedAt) {
+              // Undo or redo put back an older state: re-issue it as new.
+              fixes.push({ ...now, updatedAt: nextRevision(before.updatedAt) });
+            }
+          }
+        }
+        if (fixes.length > 0) {
+          writeComments(api, element.id, fixes, CaptureUpdateAction.NEVER);
+          for (const fix of fixes) current.set(fix.id, fix);
+        }
+        nextSeen.set(element.id, current);
+      }
+      lastSeenRef.current = nextSeen;
+    };
     const refresh = () => {
       frame = 0;
+      reissueRollbacks();
       const pending = pendingRef.current;
       if (pending.size > 0) {
         const elements = api.getSceneElements();
