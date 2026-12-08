@@ -388,6 +388,52 @@ export const useEditorCommands = ({
     }
   }, [drawingId, drawingName, refs]);
 
+  const runFrameExport = useCallback(
+    async (format: "pdf" | "pptx") => {
+      const api = refs.excalidrawAPI.current;
+      if (!api) return;
+      const label = format === "pdf" ? "PDF" : "PowerPoint";
+      const toastId = toast.loading(`Exporting ${label}…`);
+      try {
+        const { exportDrawingToPdf, exportDrawingToPptx } =
+          await import("../../utils/frameExport");
+        const pages =
+          format === "pdf"
+            ? await exportDrawingToPdf(api, drawingName, drawingId)
+            : await exportDrawingToPptx(api, drawingName, drawingId);
+        const unit = format === "pdf" ? "page" : "slide";
+        toast.success(
+          `${label} exported (${pages} ${unit}${pages === 1 ? "" : "s"})`,
+          { id: toastId },
+        );
+      } catch (error) {
+        console.error(`Failed to export ${label}`, error);
+        const isEmpty =
+          error instanceof Error && error.message === "The drawing is empty.";
+        const imagesFailed =
+          error instanceof Error && error.name === "ExportImagesError";
+        toast.error(
+          isEmpty
+            ? "The drawing is empty, so there is nothing to export."
+            : imagesFailed
+              ? `Some images in the drawing couldn't be loaded, so the ${label} wasn't created. Please try again.`
+              : `Failed to export ${label}. Please try again.`,
+          { id: toastId },
+        );
+      }
+    },
+    [drawingId, drawingName, refs],
+  );
+
+  const handleExportPdf = useCallback(
+    () => void runFrameExport("pdf"),
+    [runFrameExport],
+  );
+  const handleExportPptx = useCallback(
+    () => void runFrameExport("pptx"),
+    [runFrameExport],
+  );
+
   const handleToggleAutoHide = useCallback(() => {
     setAutoHideEnabled(!autoHideEnabled);
     setIsHeaderVisible(true);
@@ -403,6 +449,8 @@ export const useEditorCommands = ({
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdf,
+    handleExportPptx,
     handleRenameStart,
     handleRenameSubmit,
     handleToggleAutoHide,

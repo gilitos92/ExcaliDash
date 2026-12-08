@@ -247,3 +247,8 @@ html.dark body {
 .dark .drawing-preview [data-preview-raster="true"] {
   filter: invert(100%) hue-rotate(180deg) saturate(1.25);
 }
+
+/* Presentation mode: only the slide and ExcaliDash's own slide controls. */
+.excalidash-presenting .layer-ui__wrapper {
+  display: none !important;
+}

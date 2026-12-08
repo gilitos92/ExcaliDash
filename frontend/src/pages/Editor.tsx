@@ -19,6 +19,8 @@ import { useEditorCollaboration } from "./editor/useEditorCollaboration";
 import { useEditorPersistence } from "./editor/useEditorPersistence";
 import { useEditorCanvasHandlers } from "./editor/useEditorCanvasHandlers";
 import { useEditorCommands } from "./editor/useEditorCommands";
+import { usePresentationMode } from "./editor/usePresentationMode";
+import { useComments } from "./editor/useComments";
 import { useEditorElementTracking } from "./editor/useEditorElementTracking";
 import { useEditorBroadcast } from "./editor/useEditorBroadcast";
 import { useEditorFileUploads } from "./editor/useEditorFileUploads";
@@ -63,6 +65,7 @@ const ExcalidrawEditor: React.FC = () => {
     editorAutoHide,
   );
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [langCode, setLangCode] = usePreference(
     "language",
     getInitialLangCode(),
@@ -78,6 +81,7 @@ const ExcalidrawEditor: React.FC = () => {
     autoHideEnabled,
     isRenaming,
     isShareOpen,
+    isMenuOpen: isExportMenuOpen,
   });
   const me: UserIdentity = useEditorIdentity(user);
   const [isReady, setIsReady] = useState(false);
@@ -117,6 +121,21 @@ const ExcalidrawEditor: React.FC = () => {
   }, []);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const excalidrawAPI = useRef<any>(null);
+  const presentation = usePresentationMode({ excalidrawAPIRef: excalidrawAPI });
+  const comments = useComments({
+    excalidrawAPIRef: excalidrawAPI,
+    isReady,
+    canEdit,
+    me,
+  });
+  const [isCommentsOpen, setIsCommentsOpen] = useState(false);
+  const handleOpenCommentThread = useCallback(
+    (elementId: string) => {
+      setIsCommentsOpen(true);
+      comments.focusElement(elementId);
+    },
+    [comments],
+  );
   const { resolveSafeSnapshot, normalizeImageElementStatus } =
     useEditorSnapshotGuards({
       lastPersistedElementsRef,
@@ -348,6 +367,8 @@ const ExcalidrawEditor: React.FC = () => {
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdf,
+    handleExportPptx,
     handleRenameStart,
     handleRenameSubmit,
     handleToggleAutoHide,
@@ -402,6 +423,14 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasChange={handleSceneChange}
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
+        onExportPdf={handleExportPdf}
+        onExportPptx={handleExportPptx}
+        onExportMenuOpenChange={setIsExportMenuOpen}
+        presentation={presentation}
+        comments={comments}
+        isCommentsOpen={isCommentsOpen}
+        onToggleComments={() => setIsCommentsOpen((open) => !open)}
+        onOpenCommentThread={handleOpenCommentThread}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}

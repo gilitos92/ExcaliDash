@@ -6,6 +6,8 @@ type UseEditorChromeOptions = {
   autoHideEnabled: boolean;
   isRenaming: boolean;
   isShareOpen: boolean;
+  /** A header menu is open, so the header must stay in place. */
+  isMenuOpen?: boolean;
 };
 
 export const useEditorChrome = ({
@@ -13,6 +15,7 @@ export const useEditorChrome = ({
   autoHideEnabled,
   isRenaming,
   isShareOpen,
+  isMenuOpen = false,
 }: UseEditorChromeOptions) => {
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
 
@@ -24,7 +27,7 @@ export const useEditorChrome = ({
   }, [drawingName]);
 
   useEffect(() => {
-    if (!autoHideEnabled || isRenaming || isShareOpen) {
+    if (!autoHideEnabled || isRenaming || isShareOpen || isMenuOpen) {
       setIsHeaderVisible(true);
       return;
     }
@@ -62,7 +65,7 @@ export const useEditorChrome = ({
       handleMouseMove.cancel();
       if (hideTimeout !== null) clearTimeout(hideTimeout);
     };
-  }, [autoHideEnabled, isRenaming, isShareOpen]);
+  }, [autoHideEnabled, isRenaming, isShareOpen, isMenuOpen]);
 
   return {
     isHeaderVisible,
