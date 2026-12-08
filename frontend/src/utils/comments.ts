@@ -123,6 +123,38 @@ export const includesComments = (
   });
 };
 
+/**
+ * The records to write after a shape's comments went back in time, which only
+ * undo, redo or a restore do (merges never lower a revision). This editor's
+ * own comments are re-issued with a fresh revision (a tombstone for an undone
+ * addition) so collaborators accept the change; anyone else's comment is put
+ * back exactly as it was, because undo replaces the whole comment list.
+ */
+export const rollbackFixes = (
+  previous: ReadonlyMap<string, DrawingComment>,
+  current: ReadonlyMap<string, DrawingComment>,
+  ownCommentIds: ReadonlySet<string>,
+): DrawingComment[] => {
+  const fixes: DrawingComment[] = [];
+  for (const [id, before] of previous) {
+    const now = current.get(id);
+    if (now && now.updatedAt >= before.updatedAt) continue;
+    if (!ownCommentIds.has(id)) {
+      fixes.push(before);
+    } else if (!now) {
+      fixes.push({
+        ...before,
+        text: "",
+        deleted: true,
+        updatedAt: nextRevision(before.updatedAt),
+      });
+    } else {
+      fixes.push({ ...now, updatedAt: nextRevision(before.updatedAt) });
+    }
+  }
+  return fixes;
+};
+
 /** A short, human label for the element a thread belongs to. */
 export const describeElement = (
   element: CommentableElement,

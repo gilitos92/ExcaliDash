@@ -8,6 +8,7 @@ import {
   includesComments,
   mergeComments,
   nextRevision,
+  rollbackFixes,
   withComments,
 } from "../src/utils/comments";
 import {
@@ -234,5 +235,52 @@ describe("winner selection stays separate from comment merging", () => {
     const incoming = box(3, 80, [comment("alice", 1, { updatedAt: 1 })]);
     const [winner] = reconcileElementWinners([live], [incoming]);
     expect(withMergedComments(winner, live, incoming)).toBe(winner);
+  });
+});
+
+describe("rollbackFixes", () => {
+  const record = (id: string, updatedAt: number, extra: object = {}) =>
+    getStoredComments({
+      id: "a",
+      type: "rectangle",
+      customData: {
+        [COMMENTS_KEY]: [comment(id, 1, { updatedAt, ...extra })],
+      },
+    })[0];
+  const map = (...records: ReturnType<typeof record>[]) =>
+    new Map(records.map((r) => [r.id, r]));
+
+  it("deletes this editor's own comment when its addition is undone", () => {
+    const [fix] = rollbackFixes(
+      map(record("mine", 5)),
+      map(),
+      new Set(["mine"]),
+    );
+    expect(fix.deleted).toBe(true);
+    expect(fix.updatedAt).toBeGreaterThan(5);
+  });
+
+  it("puts back a collaborator's comment that an undo removed or rolled back", () => {
+    const theirs = record("theirs", 9, { resolved: true });
+    expect(rollbackFixes(map(theirs), map(), new Set())).toEqual([theirs]);
+    expect(
+      rollbackFixes(map(theirs), map(record("theirs", 3)), new Set()),
+    ).toEqual([theirs]);
+  });
+
+  it("re-issues this editor's undone resolution with a fresh revision", () => {
+    const [fix] = rollbackFixes(
+      map(record("mine", 9, { resolved: true })),
+      map(record("mine", 3)),
+      new Set(["mine"]),
+    );
+    expect(fix.resolved).toBe(false);
+    expect(fix.updatedAt).toBeGreaterThan(9);
+  });
+
+  it("does nothing when no comment went back in time", () => {
+    expect(
+      rollbackFixes(map(record("a", 3)), map(record("a", 7)), new Set(["a"])),
+    ).toEqual([]);
   });
 });

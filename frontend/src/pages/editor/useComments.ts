@@ -15,6 +15,7 @@ import {
   MAX_COMMENT_LENGTH,
   newCommentId,
   nextRevision,
+  rollbackFixes,
   withComments,
   type CommentThread,
   type DrawingComment,
@@ -111,6 +112,9 @@ export const useComments = ({
   // The comment records last seen on each shape, to notice undo and redo:
   // they put back older records, which would lose every merge.
   const lastSeenRef = useRef(new Map<string, Map<string, DrawingComment>>());
+  // Comments this editor added or changed in this session: only these may be
+  // re-issued after an undo or redo.
+  const ownChangesRef = useRef(new Set<string>());
   const canEditRef = useRef(canEdit);
   useEffect(() => {
     canEditRef.current = canEdit;
@@ -153,24 +157,10 @@ export const useComments = ({
         const previous = seen.get(element.id);
         if (stored.length === 0 && !previous) continue;
         const current = new Map(stored.map((comment) => [comment.id, comment]));
-        const fixes: DrawingComment[] = [];
-        if (previous && canEditRef.current) {
-          for (const [id, before] of previous) {
-            const now = current.get(id);
-            if (!now) {
-              // Undoing an addition: the comment is deleted for everyone.
-              fixes.push({
-                ...before,
-                text: "",
-                deleted: true,
-                updatedAt: nextRevision(before.updatedAt),
-              });
-            } else if (now.updatedAt < before.updatedAt) {
-              // Undo or redo put back an older state: re-issue it as new.
-              fixes.push({ ...now, updatedAt: nextRevision(before.updatedAt) });
-            }
-          }
-        }
+        const fixes =
+          previous && canEditRef.current
+            ? rollbackFixes(previous, current, ownChangesRef.current)
+            : [];
         if (fixes.length > 0) {
           writeComments(api, element.id, fixes, CaptureUpdateAction.NEVER);
           for (const fix of fixes) current.set(fix.id, fix);
@@ -225,6 +215,7 @@ export const useComments = ({
   const applyChange = (elementId: string, records: DrawingComment[]) => {
     const api = excalidrawAPIRef.current;
     if (!api || !canEdit || records.length === 0) return false;
+    for (const record of records) ownChangesRef.current.add(record.id);
     const pending = pendingRef.current;
     pending.set(elementId, {
       records: mergeComments(pending.get(elementId)?.records ?? [], records),
