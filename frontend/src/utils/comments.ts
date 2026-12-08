@@ -125,21 +125,24 @@ export const includesComments = (
 
 /**
  * The records to write after a shape's comments went back in time, which only
- * undo, redo or a restore do (merges never lower a revision). This editor's
- * own comments are re-issued with a fresh revision (a tombstone for an undone
- * addition) so collaborators accept the change; anyone else's comment is put
- * back exactly as it was, because undo replaces the whole comment list.
+ * undo, redo or a restore do (merges never lower a revision). Undo replaces the
+ * shape's whole comment list, so it may only revert a comment whose latest
+ * change was this editor's own (`ownRevisions` holds the revision this editor
+ * last wrote per comment): that comment is re-issued with a fresh revision (a
+ * tombstone for an undone addition) so collaborators accept it. Every other
+ * comment — anyone else's, or one a collaborator changed after this editor —
+ * is put back exactly as it was.
  */
 export const rollbackFixes = (
   previous: ReadonlyMap<string, DrawingComment>,
   current: ReadonlyMap<string, DrawingComment>,
-  ownCommentIds: ReadonlySet<string>,
+  ownRevisions: ReadonlyMap<string, number>,
 ): DrawingComment[] => {
   const fixes: DrawingComment[] = [];
   for (const [id, before] of previous) {
     const now = current.get(id);
     if (now && now.updatedAt >= before.updatedAt) continue;
-    if (!ownCommentIds.has(id)) {
+    if (ownRevisions.get(id) !== before.updatedAt) {
       fixes.push(before);
     } else if (!now) {
       fixes.push({

@@ -112,9 +112,9 @@ export const useComments = ({
   // The comment records last seen on each shape, to notice undo and redo:
   // they put back older records, which would lose every merge.
   const lastSeenRef = useRef(new Map<string, Map<string, DrawingComment>>());
-  // Comments this editor added or changed in this session: only these may be
-  // re-issued after an undo or redo.
-  const ownChangesRef = useRef(new Set<string>());
+  // The revision this editor last wrote for each comment it changed: an undo
+  // may only revert a comment whose latest change is still this one.
+  const ownRevisionsRef = useRef(new Map<string, number>());
   const canEditRef = useRef(canEdit);
   useEffect(() => {
     canEditRef.current = canEdit;
@@ -159,8 +159,14 @@ export const useComments = ({
         const current = new Map(stored.map((comment) => [comment.id, comment]));
         const fixes =
           previous && canEditRef.current
-            ? rollbackFixes(previous, current, ownChangesRef.current)
+            ? rollbackFixes(previous, current, ownRevisionsRef.current)
             : [];
+        for (const fix of fixes) {
+          // A re-issued own change is still this editor's latest change.
+          if (fix !== previous?.get(fix.id)) {
+            ownRevisionsRef.current.set(fix.id, fix.updatedAt);
+          }
+        }
         if (fixes.length > 0) {
           writeComments(api, element.id, fixes, CaptureUpdateAction.NEVER);
           for (const fix of fixes) current.set(fix.id, fix);
@@ -215,7 +221,9 @@ export const useComments = ({
   const applyChange = (elementId: string, records: DrawingComment[]) => {
     const api = excalidrawAPIRef.current;
     if (!api || !canEdit || records.length === 0) return false;
-    for (const record of records) ownChangesRef.current.add(record.id);
+    for (const record of records) {
+      ownRevisionsRef.current.set(record.id, record.updatedAt);
+    }
     const pending = pendingRef.current;
     pending.set(elementId, {
       records: mergeComments(pending.get(elementId)?.records ?? [], records),

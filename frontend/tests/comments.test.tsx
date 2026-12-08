@@ -254,7 +254,7 @@ describe("rollbackFixes", () => {
     const [fix] = rollbackFixes(
       map(record("mine", 5)),
       map(),
-      new Set(["mine"]),
+      new Map([["mine", 5]]),
     );
     expect(fix.deleted).toBe(true);
     expect(fix.updatedAt).toBeGreaterThan(5);
@@ -262,9 +262,9 @@ describe("rollbackFixes", () => {
 
   it("puts back a collaborator's comment that an undo removed or rolled back", () => {
     const theirs = record("theirs", 9, { resolved: true });
-    expect(rollbackFixes(map(theirs), map(), new Set())).toEqual([theirs]);
+    expect(rollbackFixes(map(theirs), map(), new Map())).toEqual([theirs]);
     expect(
-      rollbackFixes(map(theirs), map(record("theirs", 3)), new Set()),
+      rollbackFixes(map(theirs), map(record("theirs", 3)), new Map()),
     ).toEqual([theirs]);
   });
 
@@ -272,15 +272,31 @@ describe("rollbackFixes", () => {
     const [fix] = rollbackFixes(
       map(record("mine", 9, { resolved: true })),
       map(record("mine", 3)),
-      new Set(["mine"]),
+      new Map([["mine", 9]]),
     );
     expect(fix.resolved).toBe(false);
     expect(fix.updatedAt).toBeGreaterThan(9);
   });
 
+  it("keeps a collaborator's later change to a comment this editor changed earlier", () => {
+    // This editor resolved it at revision 5; a collaborator deleted it at 9.
+    const theirs = record("shared", 9, { deleted: true, text: "" });
+    expect(
+      rollbackFixes(
+        map(theirs),
+        map(record("shared", 1)),
+        new Map([["shared", 5]]),
+      ),
+    ).toEqual([theirs]);
+  });
+
   it("does nothing when no comment went back in time", () => {
     expect(
-      rollbackFixes(map(record("a", 3)), map(record("a", 7)), new Set(["a"])),
+      rollbackFixes(
+        map(record("a", 3)),
+        map(record("a", 7)),
+        new Map([["a", 3]]),
+      ),
     ).toEqual([]);
   });
 });
